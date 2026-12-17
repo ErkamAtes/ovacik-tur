@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Ovacık · Daire 1 — 360° Sanal Tur</title>
+<meta name="claude:search" content="Bir dairenin fotogerçekçi 360 derece sanal turu. Sürükleyerek odanın içinde etrafa bakılır, ok işaretleriyle antre, salon, mutfak, yatak odası ve banyo arasında gezilir; köşedeki kat planı bakış yönünü gösterir. Koyu, cam efektli arayüzlü panorama görüntüleyici, emlak sanal turu.">
+<style>
+  :root { --ink:#f4efe8; --muted:#b9b0a4; --glass:rgba(22,20,18,.58); --line:rgba(255,255,255,.14); --accent:#d8b98c; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:#0f0e0d; color:var(--ink); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif; overflow:hidden; }
+  canvas { position:fixed; inset:0; width:100%; height:100%; display:block; cursor:grab; touch-action:none; }
+  canvas.drag { cursor:grabbing; }
+  #fade { position:fixed; inset:0; background:#0f0e0d; opacity:1; transition:opacity .45s ease; pointer-events:none; }
+  .panel { position:fixed; background:var(--glass); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); border:1px solid var(--line); border-radius:14px; }
+  #head { top:18px; left:18px; padding:14px 18px 12px; max-width:min(420px, calc(100vw - 36px)); }
+  #head .k { font-size:11px; letter-spacing:.16em; text-transform:uppercase; color:var(--accent); }
+  #head h1 { margin:4px 0 2px; font-size:22px; font-weight:600; letter-spacing:.01em; }
+  #head .s { font-size:12.5px; color:var(--muted); }
+  #tools { top:18px; right:18px; display:flex; gap:4px; padding:6px; }
+  #tools button { background:none; border:0; color:var(--ink); width:38px; height:38px; border-radius:9px; cursor:pointer; font-size:17px; display:grid; place-items:center; }
+  #tools button:hover, #tools button.on { background:rgba(255,255,255,.12); }
+  #tools svg { width:19px; height:19px; stroke:currentColor; fill:none; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+  #rooms { left:50%; transform:translateX(-50%); bottom:18px; display:flex; gap:6px; padding:7px; max-width:calc(100vw - 300px); overflow-x:auto; scrollbar-width:none; }
+  #rooms button { flex:none; background:none; border:1px solid transparent; color:var(--muted); font:inherit; font-size:13px; padding:9px 14px; border-radius:9px; cursor:pointer; white-space:nowrap; }
+  #rooms button:hover { color:var(--ink); background:rgba(255,255,255,.07); }
+  #rooms button.on { color:#1b1814; background:var(--accent); font-weight:600; }
+  #map { right:18px; bottom:18px; width:250px; padding:10px; }
+  #map .t { font-size:11px; letter-spacing:.14em; text-transform:uppercase; color:var(--muted); margin:0 0 6px 2px; }
+  #map svg { width:100%; height:auto; display:block; }
+  #map .dot { cursor:pointer; }
+  .hs { position:fixed; transform:translate(-50%,-50%); pointer-events:auto; cursor:pointer; display:flex; flex-direction:column; align-items:center; gap:6px; user-select:none; }
+  .hs .ring { width:54px; height:54px; border-radius:50%; background:rgba(255,255,255,.18); border:2px solid rgba(255,255,255,.85); display:grid; place-items:center; backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); transition:transform .18s, background .18s; box-shadow:0 4px 18px rgba(0,0,0,.35); }
+  .hs:hover .ring { transform:scale(1.1); background:rgba(216,185,140,.55); }
+  .hs svg { width:24px; height:24px; stroke:#fff; fill:none; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+  .hs .lbl { font-size:12.5px; font-weight:600; padding:4px 10px; border-radius:20px; background:rgba(20,18,16,.72); white-space:nowrap; }
+  #hint { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); padding:12px 18px; border-radius:12px; background:rgba(20,18,16,.7); font-size:14px; pointer-events:none; transition:opacity .8s; }
+  #load { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); font-size:13px; color:var(--muted); letter-spacing:.08em; }
+  @media (max-width:760px) { #map { display:none; } #rooms { max-width:calc(100vw - 24px); bottom:12px; } #head h1 { font-size:18px; } }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hs-layer"></div>
+<div id="fade"></div>
+<div id="load">YÜKLENİYOR…</div>
+
+<div id="head" class="panel">
+  <div class="k">Ovacık Proje · Daire 1</div>
+  <h1 id="title">—</h1>
+  <div class="s">Sürükleyerek etrafa bakın · kaydırarak yakınlaşın · oklarla odalar arasında gezin</div>
+</div>
+
+<div id="tools" class="panel">
+  <button id="b-rot" title="Otomatik dönüş"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 4v5h-5"/></svg></button>
+  <button id="b-full" title="Tam ekran"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+</div>
+
+<div id="rooms" class="panel"></div>
+<div id="map" class="panel"><div class="t">Kat planı</div><svg id="plan"></svg></div>
+<div id="hint">Sürükleyin ve etrafa bakın</div>
+
+<script>
+const PANOS=[{"id": "antre", "title": "Antre", "x": 1.896551724137931, "y": 8.448275862068966, "px": 940, "py": 600, "z": 1.55, "links": ["salon", "oturma", "mutfak", "hol"], "hotspots": [{"to": "salon", "yaw": 139.55, "pitch": -9.85}, {"to": "oturma", "yaw": -1.94, "pitch": -13.27}, {"to": "mutfak", "yaw": 49.84, "pitch": -15.49}, {"to": "hol", "yaw": -54.1, "pitch": -11.88}]}, {"id": "salon", "title": "Salon", "x": 6.379310344827586, "y": 3.189655172413793, "px": 1200, "py": 905, "z": 1.55, "links": ["yemek", "antre"], "hotspots": [{"to": "yemek", "yaw": -15.95, "pitch": -32.51}, {"to": "antre", "yaw": -40.45, "pitch": -9.85}]}, {"id": "yemek", "title": "Yemek alanı", "x": 5.862068965517241, "y": 5.0, "px": 1170, "py": 800, "z": 1.55, "links": ["salon", "mutfak"], "hotspots": [{"to": "salon", "yaw": 164.05, "pitch": -32.51}, {"to": "mutfak", "yaw": -5.99, "pitch": -10.83}]}, {"id": "mutfak", "title": "Mutfak", "x": 5.206896551724138, "y": 11.241379310344827, "px": 1132, "py": 438, "z": 1.55, "links": ["yemek", "antre"], "hotspots": [{"to": "yemek", "yaw": 174.01, "pitch": -10.83}, {"to": "antre", "yaw": -130.16, "pitch": -15.49}]}, {"id": "oturma", "title": "Oturma odası", "x": 1.7241379310344827, "y": 13.53448275862069, "px": 930, "py": 305, "z": 1.55, "links": ["hol"], "hotspots": [{"to": "hol", "yaw": -111.38, "pitch": -14.1}]}, {"id": "hol", "title": "Yatak odası holü", "x": -2.7241379310344827, "y": 11.793103448275861, "px": 672, "py": 406, "z": 1.55, "links": ["antre", "oturma", "ebeveyn"], "hotspots": [{"to": "antre", "yaw": 125.9, "pitch": -11.88}, {"to": "oturma", "yaw": 68.62, "pitch": -14.1}, {"to": "ebeveyn", "yaw": -144.18, "pitch": -11.98}]}, {"id": "ebeveyn", "title": "Ebeveyn odası", "x": -6.0344827586206895, "y": 7.206896551724138, "px": 480, "py": 672, "z": 1.55, "links": ["hol", "giyinme", "banyo"], "hotspots": [{"to": "hol", "yaw": 35.82, "pitch": -11.98}, {"to": "giyinme", "yaw": 39.16, "pitch": -17.91}, {"to": "banyo", "yaw": 97.25, "pitch": -17.42}]}, {"id": "giyinme", "title": "Giyinme odası", "x": -3.689655172413793, "y": 10.086206896551724, "px": 616, "py": 505, "z": 1.55, "links": ["ebeveyn", "banyo"], "hotspots": [{"to": "ebeveyn", "yaw": -140.84, "pitch": -17.91}, {"to": "banyo", "yaw": 156.7, "pitch": -18.15}]}, {"id": "banyo", "title": "Ebeveyn banyosu", "x": -2.2413793103448274, "y": 6.724137931034483, "px": 700, "py": 700, "z": 1.55, "links": ["ebeveyn", "giyinme"], "hotspots": [{"to": "ebeveyn", "yaw": -82.75, "pitch": -17.42}, {"to": "giyinme", "yaw": -23.3, "pitch": -18.15}]}];const FLOOR=[[322, 105, 1040, 355], [378, 355, 868, 738], [868, 355, 1010, 785], [1010, 355, 1040, 445], [1040, 245, 1288, 445], [1010, 445, 1288, 655], [1010, 655, 1310, 1080], [612, 738, 869, 945], [435, 945, 1008, 1225], [869, 785, 1008, 945]];const DECK=[[1040, 55, 1335, 245], [1288, 245, 1335, 665]];
+const cv = document.getElementById('c');
+const gl = cv.getContext('webgl', {antialias:false, preserveDrawingBuffer:false});
+const VS = `attribute vec2 p; varying vec2 v; void main(){ v=p; gl_Position=vec4(p,0.,1.); }`;
+const FS = `precision highp float; varying vec2 v; uniform sampler2D t; uniform float yaw,pitch,th,asp;
+const float PI=3.14159265;
+void main(){
+  vec3 f=vec3(sin(yaw)*cos(pitch), sin(pitch), cos(yaw)*cos(pitch));
+  vec3 r=normalize(vec3(cos(yaw),0.,-sin(yaw)));
+  vec3 u=cross(f,r);
+  vec3 d=normalize(f + v.x*th*asp*r + v.y*th*u);
+  float lon=atan(d.x,d.z), lat=asin(clamp(d.y,-1.,1.));
+  gl_FragColor=texture2D(t, vec2(.5+lon/(2.*PI), .5-lat/PI));
+}`;
+function sh(type,src){ const s=gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s); return s; }
+const pr=gl.createProgram(); gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS)); gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS)); gl.linkProgram(pr); gl.useProgram(pr);
+const buf=gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER,buf); gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+const ap=gl.getAttribLocation(pr,'p'); gl.enableVertexAttribArray(ap); gl.vertexAttribPointer(ap,2,gl.FLOAT,false,0,0);
+const U={}; ['yaw','pitch','th','asp'].forEach(k=>U[k]=gl.getUniformLocation(pr,k));
+const tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,tex);
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+
+const S={yaw:0,pitch:-.05,fov:85,cur:null,auto:false,dirty:true};
+const R=Math.PI/180;
+function resize(){ const d=Math.min(devicePixelRatio||1,2); cv.width=innerWidth*d; cv.height=innerHeight*d; gl.viewport(0,0,cv.width,cv.height); S.dirty=true; }
+addEventListener('resize',resize); resize();
+
+// panoramalar pano/<id>.js içinde data-URL olarak gelir (dosyadan açıldığında da WebGL çalışsın diye)
+window.PANO_DATA = window.PANO_DATA || {};
+const cache={};
+function loadImg(id){
+  if(cache[id]) return cache[id];
+  return cache[id]=new Promise((res,rej)=>{
+    const go=()=>{ const im=new Image(); im.onload=()=>res(im); im.onerror=rej; im.src=window.PANO_DATA[id]; };
+    if(window.PANO_DATA[id]) return go();
+    const s=document.createElement('script'); s.src='pano/'+id+'.js'; s.onload=go; s.onerror=rej; document.head.appendChild(s);
+  });
+}
+
+const byId=Object.fromEntries(PANOS.map(p=>[p.id,p]));
+const layer=document.getElementById('hs-layer');
+const fade=document.getElementById('fade');
+const ARROW='<svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
+let hsEls=[];
+
+async function go(id, keepYaw){
+  const p=byId[id]; if(!p) return;
+  fade.style.opacity=1;
+  const [im]=await Promise.all([loadImg(id), new Promise(r=>setTimeout(r,S.cur?320:0))]);
+  gl.bindTexture(gl.TEXTURE_2D,tex); gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,im);
+  if(keepYaw!==undefined) S.yaw=keepYaw*R;
+  S.cur=p; S.dirty=true;
+  document.getElementById('title').textContent=p.title;
+  document.getElementById('load').style.display='none';
+  layer.innerHTML=''; hsEls=p.hotspots.map(h=>{
+    const e=document.createElement('div'); e.className='hs';
+    e.innerHTML='<div class="ring">'+ARROW+'</div><div class="lbl">'+byId[h.to].title+'</div>';
+    e.onclick=ev=>{ ev.stopPropagation(); go(h.to, h.yaw); };
+    layer.appendChild(e); return {e,h};
+  });
+  document.querySelectorAll('#rooms button').forEach(b=>b.classList.toggle('on',b.dataset.id===id));
+  drawPlan(); fade.style.opacity=0;
+  p.hotspots.forEach(h=>loadImg(h.to));   // komşuları önden yükle
+  history.replaceState(null,'','#'+id);
+}
+
+function place(){
+  const th=Math.tan(S.fov*R/2), asp=cv.width/cv.height;
+  const f=[Math.sin(S.yaw)*Math.cos(S.pitch),Math.sin(S.pitch),Math.cos(S.yaw)*Math.cos(S.pitch)];
+  const r=[Math.cos(S.yaw),0,-Math.sin(S.yaw)];
+  const u=[f[1]*r[2]-f[2]*r[1], f[2]*r[0]-f[0]*r[2], f[0]*r[1]-f[1]*r[0]];
+  hsEls.forEach(({e,h})=>{
+    const y=h.yaw*R, pt=h.pitch*R, d=[Math.sin(y)*Math.cos(pt),Math.sin(pt),Math.cos(y)*Math.cos(pt)];
+    const df=d[0]*f[0]+d[1]*f[1]+d[2]*f[2];
+    if(df<=0.05){ e.style.display='none'; return; }
+    const x=(d[0]*r[0]+d[1]*r[1]+d[2]*r[2])/df/(th*asp), yy=(d[0]*u[0]+d[1]*u[1]+d[2]*u[2])/df/th;
+    if(Math.abs(x)>1.2||Math.abs(yy)>1.2){ e.style.display='none'; return; }
+    e.style.display='flex'; e.style.left=((x+1)/2*innerWidth)+'px'; e.style.top=((1-yy)/2*innerHeight)+'px';
+  });
+}
+
+let last=performance.now();
+function frame(t){
+  const dt=Math.min(t-last,50); last=t;
+  if(S.auto && !drag){ S.yaw+=dt*0.00008; S.dirty=true; }
+  if(S.dirty && S.cur){
+    gl.uniform1f(U.yaw,S.yaw); gl.uniform1f(U.pitch,S.pitch); gl.uniform1f(U.th,Math.tan(S.fov*R/2)); gl.uniform1f(U.asp,cv.width/cv.height);
+    gl.drawArrays(gl.TRIANGLE_STRIP,0,4); place(); updateCone(); S.dirty=false;
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// etkileşim
+let drag=null; const hint=document.getElementById('hint');
+cv.addEventListener('pointerdown',e=>{ drag={x:e.clientX,y:e.clientY,yaw:S.yaw,pitch:S.pitch}; cv.setPointerCapture(e.pointerId); cv.classList.add('drag'); hint.style.opacity=0; });
+cv.addEventListener('pointermove',e=>{ if(!drag) return; const k=(S.fov*R)/innerHeight;
+  S.yaw=drag.yaw-(e.clientX-drag.x)*k; S.pitch=Math.max(-1.45,Math.min(1.45,drag.pitch+(e.clientY-drag.y)*k)); S.dirty=true; });
+const end=()=>{ drag=null; cv.classList.remove('drag'); };
+cv.addEventListener('pointerup',end); cv.addEventListener('pointercancel',end);
+addEventListener('wheel',e=>{ S.fov=Math.max(35,Math.min(110,S.fov+e.deltaY*0.05)); S.dirty=true; },{passive:true});
+addEventListener('keydown',e=>{ const k={ArrowLeft:[-.06,0],ArrowRight:[.06,0],ArrowUp:[0,.05],ArrowDown:[0,-.05]}[e.key];
+  if(k){ S.yaw+=k[0]; S.pitch=Math.max(-1.45,Math.min(1.45,S.pitch+k[1])); S.dirty=true; } });
+document.getElementById('b-rot').onclick=e=>{ S.auto=!S.auto; e.currentTarget.classList.toggle('on',S.auto); };
+document.getElementById('b-full').onclick=()=>{ try{ const r=document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen(); r&&r.catch&&r.catch(()=>{}); }catch(e){} };
+setTimeout(()=>hint.style.opacity=0,3500);
+
+// oda düğmeleri
+const rooms=document.getElementById('rooms');
+PANOS.forEach(p=>{ const b=document.createElement('button'); b.textContent=p.title; b.dataset.id=p.id; b.onclick=()=>go(p.id); rooms.appendChild(b); });
+
+// kat planı
+const svg=document.getElementById('plan'); const NS='http://www.w3.org/2000/svg';
+const all=FLOOR.concat(DECK); const x0=Math.min(...all.map(r=>r[0]))-10, y0=Math.min(...all.map(r=>r[1]))-10,
+      x1=Math.max(...all.map(r=>r[2]))+10, y1=Math.max(...all.map(r=>r[3]))+10;
+svg.setAttribute('viewBox',`${x0} ${y0} ${x1-x0} ${y1-y0}`);
+function el(n,a){ const e=document.createElementNS(NS,n); for(const k in a) e.setAttribute(k,a[k]); svg.appendChild(e); return e; }
+DECK.forEach(r=>el('rect',{x:r[0],y:r[1],width:r[2]-r[0],height:r[3]-r[1],fill:'rgba(216,185,140,.12)'}));
+FLOOR.forEach(r=>el('rect',{x:r[0],y:r[1],width:r[2]-r[0],height:r[3]-r[1],fill:'rgba(255,255,255,.16)'}));
+const cone=el('path',{fill:'rgba(216,185,140,.45)'});
+const dots=PANOS.map(p=>{ const c=el('circle',{cx:p.px,cy:p.py,r:16,class:'dot',fill:'#f4efe8',stroke:'#1b1814','stroke-width':5}); c.onclick=()=>go(p.id);
+  const t=document.createElementNS(NS,'title'); t.textContent=p.title; c.appendChild(t); return {c,p}; });
+function drawPlan(){ dots.forEach(({c,p})=>{ const on=S.cur&&p.id===S.cur.id; c.setAttribute('fill',on?'#d8b98c':'#f4efe8'); c.setAttribute('r',on?22:16); }); }
+function updateCone(){ if(!S.cur) return; const p=S.cur, L=170, h=S.fov*R/2;
+  // plan: kuzey = -y, doğu = +x
+  const a=(s)=>[p.px+Math.sin(S.yaw+s*h)*L, p.py-Math.cos(S.yaw+s*h)*L];
+  const A=a(-1), B=a(1); cone.setAttribute('d',`M${p.px},${p.py}L${A[0]},${A[1]}L${B[0]},${B[1]}Z`); }
+
+const start=(location.hash||'').slice(1);
+go(byId[start]?start:PANOS[0].id);
+addEventListener('hashchange',()=>{ const h=location.hash.slice(1); if(byId[h]&&(!S.cur||S.cur.id!==h)) go(h); });
+</script>
+</body>
+</html>
